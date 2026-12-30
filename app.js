@@ -69,12 +69,12 @@
     const signature=JSON.stringify(data.tasks);
     if(signature!==lastRows){
       lastRows=signature;
-      $('task-body').innerHTML=data.tasks.map(t=>`<tr class="${t.status==='done'?'is-done':''}"><td class="location-cell"><div class="location-inner"><span class="location-icon">${icon('shelf')}</span><div><span class="bin-code">${esc(t.bin)}</span><div class="task-meta">${esc(t.area)}${t.wh_id?' · 仓库 '+esc(t.wh_id):''}</div></div></div></td><td class="sku-cell" data-label="款号"><span class="sku">${esc(t.style)}</span></td><td class="variant-cell" data-label="颜色;码数"><span class="variant">${esc(t.variant)}</span></td><td class="quantity-cell" data-label="当前件数"><span class="quantity">${t.qty}<small>件</small></span></td><td class="status-cell">${t.status==='pending'?`<button class="status status-pending" data-complete="${esc(t.id)}" aria-label="${esc(t.bin+' '+t.style+' '+t.variant+'，待补货，点击确认完成')}">${icon('clock')}待补货</button>`:`<button class="status status-done" data-detail="${esc(t.id)}" aria-label="${esc(t.bin+' '+t.style+'，已完成，查看详情')}">${icon('check-circle')}已完成</button>`}</td></tr>`).join('');
+      $('task-body').innerHTML=data.tasks.map(t=>`<tr class="${t.status==='done'?'is-done':''}"><td class="location-cell"><div class="location-inner"><span class="location-icon">${icon('shelf')}</span><div><span class="bin-code">${esc(t.bin)}</span><div class="task-meta">${esc(t.area)}${t.wh_id?' · 仓库 '+esc(t.wh_id):''}</div></div></div></td><td class="sku-cell" data-label="款号"><span class="sku">${esc(t.style)}</span></td><td class="category-cell" data-label="类目"><span class="category">${esc(t.category===null?'待同步':t.category||'未分类')}</span></td><td class="variant-cell" data-label="颜色;码数"><span class="variant">${esc(t.variant)}</span></td><td class="quantity-cell" data-label="当前件数"><span class="quantity">${t.qty}<small>件</small></span></td><td class="status-cell">${t.status==='pending'?`<button class="status status-pending" data-complete="${esc(t.id)}" aria-label="${esc(t.bin+' '+t.style+' '+t.variant+'，待补货，点击确认完成')}">${icon('clock')}待补货</button>`:`<button class="status status-done" data-detail="${esc(t.id)}" aria-label="${esc(t.bin+' '+t.style+'，已完成，查看详情')}">${icon('check-circle')}已完成</button>`}</td></tr>`).join('');
     }
     $('task-table').hidden=!data.tasks.length;$('empty').style.display=data.tasks.length?'none':'block';
     if(!data.tasks.length){
-      if($('search').value.trim()){$('empty-title').textContent='没有找到匹配的任务';$('empty-text').textContent='试试其他仓位、款号或颜色;码数。';}
-      else if(!stats.total){$('empty-title').textContent=data.sync?.configured?'当前范围暂无任务':'等待连接聚水潭';$('empty-text').textContent=data.sync?.configured?'同步成功后，件数不是5的倍数的商品会自动出现在这里。':'管理员填写授权并同步库存后，这里将显示真实补货任务。';}
+      if($('search').value.trim()){$('empty-title').textContent='没有找到匹配的任务';$('empty-text').textContent='试试其他仓位、款号、类目或颜色;码数。';}
+      else if(!stats.total){$('empty-title').textContent=data.sync?.configured?'当前范围暂无任务':'等待连接聚水潭';$('empty-text').textContent=data.sync?.configured?'短袖T、长袖T、背心件数不是10的倍数，或其他类目件数不是5的倍数时，会自动生成任务。':'管理员填写授权并同步库存后，这里将显示真实补货任务。';}
       else if(filter==='pending'){$('empty-title').textContent='当前范围的补货任务已全部完成';$('empty-text').textContent='可切换到「已完成」查看完成记录。';}
       else{$('empty-title').textContent='暂无已完成任务';$('empty-text').textContent='补货后点击「待补货」确认，即可更新进度。';}
     }
@@ -107,10 +107,10 @@
     const pending=event.target.closest('[data-complete]'),done=event.target.closest('[data-detail]');
     if(pending){
       selectedTask=result.tasks.find(t=>t.id===pending.dataset.complete);if(!selectedTask)return;
-      $('confirm-bin').textContent=selectedTask.bin;$('confirm-sku').textContent=selectedTask.style;$('confirm-variant').textContent=selectedTask.variant;message('complete-error','');modal('complete-dialog');
+      $('confirm-bin').textContent=selectedTask.bin;$('confirm-sku').textContent=selectedTask.style;$('confirm-category').textContent=selectedTask.category===null?'待同步':selectedTask.category||'未分类';$('confirm-variant').textContent=selectedTask.variant;message('complete-error','');modal('complete-dialog');
     }else if(done){
       detailTask=result.tasks.find(t=>t.id===done.dataset.detail);if(!detailTask)return;
-      $('detail-content').innerHTML=[['存放仓位',detailTask.bin],['款号',detailTask.style],['颜色;码数',detailTask.variant],['完成时件数',detailTask.qty+' 件'],['完成人',detailTask.completed_by],['完成时间',formatTime(detailTask.completed_at)]].map(([key,value])=>`<dt>${esc(key)}</dt><dd>${esc(value)}</dd>`).join('');
+      $('detail-content').innerHTML=[['存放仓位',detailTask.bin],['款号',detailTask.style],['类目',detailTask.category===null?'待同步':detailTask.category||'未分类'],['颜色;码数',detailTask.variant],['完成时件数',detailTask.qty+' 件'],['完成人',detailTask.completed_by],['完成时间',formatTime(detailTask.completed_at)]].map(([key,value])=>`<dt>${esc(key)}</dt><dd>${esc(value)}</dd>`).join('');
       $('detail-undo').hidden=!(boot.user.role==='admin'||detailTask.completed_by===boot.user.name&&Date.now()-Date.parse(detailTask.completed_at)<300000);modal('detail-dialog');
     }
   });

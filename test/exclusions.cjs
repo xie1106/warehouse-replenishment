@@ -6,7 +6,7 @@ const {createApp}=require('../server.cjs');
 function temp(){return fs.mkdtempSync(path.join(os.tmpdir(),'replenishment-test-'));}
 function seed(store){
   store.set('config',{...store.config(),excludedBins:[]});
-  store.cacheProducts([{skuId:'SKU1',style:'STYLE1',variant:'黑色;M'}]);
+  store.cacheProducts([{skuId:'SKU1',style:'STYLE1',variant:'黑色;M',category:'外套'}]);
   store.applySnapshot(['A-20-07-1','A-20-07-2','A-20-07-10','A-20-08-1'].map(bin=>({bin,area:'A-20',skuId:'SKU1',whId:'1',wmsCoId:'',qty:7})),'seed');
 }
 test('exact temporary exclusions keep neighboring bins',()=>{
@@ -39,7 +39,7 @@ test('ground-stack style exclusions are exact, include all variants, retain hist
     const styles=[...DEFAULTS.excludedStyles,'108ABC','220'];
     assert.equal(isExcludedStyle('108*'),true);assert.equal(isExcludedStyle('108ABC'),false);assert.equal(isExcludedStyle('220#'),true);assert.equal(isExcludedStyle('220'),false);assert.equal(isExcludedStyle('11ZHOUNIAN'),true);
     store.set('config',{...store.config(),excludedStyles:[]});
-    const products=styles.flatMap((style,i)=>['M','L'].map(size=>({skuId:i+'-'+size,style,variant:'黑色;'+size})));
+    const products=styles.flatMap((style,i)=>['M','L'].map(size=>({skuId:i+'-'+size,style,variant:'黑色;'+size,category:'外套'})));
     store.cacheProducts(products);
     const rows=products.map(product=>({bin:'M-01',area:'M区',skuId:product.skuId,whId:'1',wmsCoId:'',qty:7}));
     store.applySnapshot(rows,'before-exclusion');const original=store.list({status:'all'});assert.equal(original.count,22);
@@ -67,6 +67,6 @@ test('GitHub Pages can read and confirm tasks while settings stay local',async()
     const task=data.tasks[0],headers={Origin:origin,'Content-Type':'application/json','X-Requested-With':'replenishment'},body=JSON.stringify({version:task.updated_at});
     assert.equal((await fetch(base+`/api/tasks/${task.id}/complete`,{method:'POST',headers:{...headers,Origin:'https://untrusted.example'},body})).status,403);
     assert.equal((await fetch(base+`/api/tasks/${task.id}/complete`,{method:'POST',headers,body})).status,200);
-    const csv=await (await fetch(base+'/api/export',{headers:{Origin:origin}})).text();assert.equal(csv.includes('"A-20-07-1"'),false);assert.equal(csv.includes('"A-20-07-2"'),false);assert.equal(csv.includes('"A-20-07-10"'),true);
+    const csv=await (await fetch(base+'/api/export',{headers:{Origin:origin}})).text();assert.equal(csv.includes('"A-20-07-1"'),false);assert.equal(csv.includes('"A-20-07-2"'),false);assert.equal(csv.includes('"A-20-07-10"'),true);assert.match(csv,/"类目"/);assert.match(csv,/"外套"/);
   }finally{await new Promise(resolve=>app.server.close(resolve));app.store.close();}
 });

@@ -73,7 +73,7 @@ function createApp({dataDir=process.env.REPLENISHMENT_DATA_DIR||path.join(__dirn
           if(area&&!AREAS.includes(area))throw fail('存放区不存在');
           const rows=store.list({date,area,status:'all',limit:100000}).tasks;
           const cell=value=>{let text=String(value??'');if(/^[\s]*[=+@-]/.test(text))text="'"+text;return '"'+text.replaceAll('"','""')+'"';};
-          const csv='\uFEFF'+[['存放区','存放仓位','款号','颜色;码数','当前件数','状态','创建日期','完成人','完成时间'],...rows.map(t=>[t.area,t.bin,t.style,t.variant,t.qty,t.status==='done'?'已完成':'待补货',t.created_date,t.completed_by||'',t.completed_at||''])].map(row=>row.map(cell).join(',')).join('\r\n');
+          const csv='\uFEFF'+[['存放区','存放仓位','款号','类目','颜色;码数','当前件数','状态','创建日期','完成人','完成时间'],...rows.map(t=>[t.area,t.bin,t.style,t.category===null?'待同步':t.category||'未分类',t.variant,t.qty,t.status==='done'?'已完成':'待补货',t.created_date,t.completed_by||'',t.completed_at||''])].map(row=>row.map(cell).join(',')).join('\r\n');
           res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent('补货任务.csv')});res.end(csv);return;
         }
         if(req.method==='GET'&&route==='/api/status')return json(res,200,status(session));
