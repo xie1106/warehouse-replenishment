@@ -1,0 +1,8 @@
+{
+  "name": "storage-replenishment",
+  "version": "1.0.0",
+  "private": true,
+  "description": "聚水潭存放区库存读取与手机补货任务系统",
+  "engines": {"node": ">=24"},
+  "scripts": {"start": "node server.cjs", "test": "node --test test/*.cjs"}
+}

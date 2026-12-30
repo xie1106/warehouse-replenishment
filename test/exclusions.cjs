@@ -1,0 +1,53 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {Store,isExcludedBin}=require('../lib/store.cjs');
+const {aggregate}=require('../lib/service.cjs');
+const {createApp}=require('../server.cjs');
+function temp(){return fs.mkdtempSync(path.join(os.tmpdir(),'replenishment-test-'));}
+function seed(store){
+  store.set('config',{...store.config(),excludedBins:[]});
+  store.cacheProducts([{skuId:'SKU1',style:'STYLE1',variant:'黑色;M'}]);
+  store.applySnapshot(['A-20-07-1','A-20-07-2','A-20-07-10','A-20-08-1'].map(bin=>({bin,area:'A-20',skuId:'SKU1',whId:'1',wmsCoId:'',qty:7})),'seed');
+}
+test('exact temporary exclusions keep neighboring bins',()=>{
+  const store=new Store(temp());
+  try{
+    assert.equal(isExcludedBin(' a-20-07-1 '),true);assert.equal(isExcludedBin('A-20-07-2'),true);assert.equal(isExcludedBin('A-20-07-10'),false);
+    const rows=aggregate(['A-20-07-1','A-20-07-2','A-20-07-10','A-20-08-1'].map((bin,i)=>({pack_item_id:i+1,bin,pack_type:'Bin',qty:7,sku_id:'SKU1',wh_id:1})),store.config());
+    assert.deepEqual(rows.map(row=>row.bin),['A-20-07-10','A-20-08-1']);
+  }finally{store.close();}
+});
+test('history is retained, excluded tasks leave statistics and cannot be completed or undone',()=>{
+  const store=new Store(temp());
+  try{
+    seed(store);const tasks=store.list({status:'all'}).tasks,done=tasks.find(row=>row.bin==='A-20-07-2'),pending=tasks.find(row=>row.bin==='A-20-07-1');
+    store.complete(done.id,done.updated_at,'补货人员');
+    store.set('config',{...store.config(),excludedBins:['A-20-07-1','A-20-07-2']});
+    const visible=store.list({status:'all'});assert.deepEqual({...visible.stats},{total:2,pending:2,done:0});assert.equal(visible.areaCounts[0].total,2);
+    assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n,4);
+    assert.throws(()=>store.complete(pending.id,pending.updated_at,'补货人员'),error=>error.status===409);
+    assert.throws(()=>store.undo(done.id,'本机操作',true),error=>error.status===409);
+    store.applySnapshot([],'empty-scan');
+    assert.equal(store.db.prepare('SELECT qty FROM tasks WHERE id=?').get(pending.id).qty,7);
+    store.set('config',{...store.config(),excludedBins:[]});
+    assert.deepEqual({...store.list({status:'all'}).stats},{total:4,pending:3,done:1});
+  }finally{store.close();}
+});
+test('GitHub Pages can read and confirm tasks while settings stay local',async()=>{
+  const app=createApp({dataDir:temp(),pauseMs:0});
+  const origin='https://example.github.io';
+  seed(app.store);app.store.set('config',{...app.store.config(),excludedBins:['A-20-07-1','A-20-07-2'],frontendOrigin:origin});
+  await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));
+  const base='http://127.0.0.1:'+app.server.address().port;
+  try{
+    const preflight=await fetch(base+'/api/tasks/task/complete',{method:'OPTIONS',headers:{Origin:origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type,x-requested-with'}});
+    assert.equal(preflight.status,204);assert.equal(preflight.headers.get('access-control-allow-origin'),origin);
+    const boot=await (await fetch(base+'/api/bootstrap',{headers:{Origin:origin}})).json();assert.equal(boot.user.role,'worker');
+    assert.equal((await fetch(base+'/api/admin/config',{headers:{Origin:origin}})).status,403);
+    const response=await fetch(base+'/api/tasks',{headers:{Origin:origin}}),data=await response.json();assert.equal(data.stats.total,2);assert.equal(response.headers.get('access-control-allow-origin'),origin);
+    const task=data.tasks[0],headers={Origin:origin,'Content-Type':'application/json','X-Requested-With':'replenishment'},body=JSON.stringify({version:task.updated_at});
+    assert.equal((await fetch(base+`/api/tasks/${task.id}/complete`,{method:'POST',headers:{...headers,Origin:'https://untrusted.example'},body})).status,403);
+    assert.equal((await fetch(base+`/api/tasks/${task.id}/complete`,{method:'POST',headers,body})).status,200);
+    const csv=await (await fetch(base+'/api/export',{headers:{Origin:origin}})).text();assert.equal(csv.includes('"A-20-07-1"'),false);assert.equal(csv.includes('"A-20-07-2"'),false);assert.equal(csv.includes('"A-20-07-10"'),true);
+  }finally{await new Promise(resolve=>app.server.close(resolve));app.store.close();}
+});
