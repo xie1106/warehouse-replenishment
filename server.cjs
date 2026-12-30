@@ -58,6 +58,12 @@ function createApp({dataDir=process.env.REPLENISHMENT_DATA_DIR||path.join(__dirn
       }
       if(route.startsWith('/api/')){
         const session=auth(req);
+        if(req.method==='GET'&&route==='/api/workspace'){
+          // Return every visible task together so filters never need a network round trip.
+          const snapshot=store.list({status:'all',limit:Number.MAX_SAFE_INTEGER}),info=status(session);
+          const tasks=snapshot.tasks.map(({stock_key,wms_co_id,...task})=>task);
+          return json(res,200,{tasks,sync:info,bootstrap:{user:session,areas:AREAS,today:day(new Date(),store.config().timezone),timezone:store.config().timezone},fetchedAt:new Date().toISOString()});
+        }
         if(req.method==='GET'&&route==='/api/tasks'){
           const date=url.searchParams.get('date')||'',dateFrom=url.searchParams.get('dateFrom')||'',dateTo=url.searchParams.get('dateTo')||'',area=url.searchParams.get('area')||'',query=(url.searchParams.get('q')||'').trim().replaceAll('；',';');
           if(date&&!validDate(date))throw fail('日期格式不正确');
