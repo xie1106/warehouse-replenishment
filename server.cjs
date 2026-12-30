@@ -27,7 +27,10 @@ function createApp({dataDir=process.env.REPLENISHMENT_DATA_DIR||path.join(__dirn
     return {role:isLocal?'admin':'worker',name:isLocal?'本机操作':'补货人员'};
   }
   function safeConfig(){const c=store.config(),credentials=store.credentials();return {...c,appKey:credentials.appKey||'',hasSecret:!!credentials.appSecret,hasAccessToken:!!credentials.accessToken,hasRefreshToken:!!credentials.refreshToken,expiresAt:credentials.expiresAt||null};}
-  function publicAddress(){try{return JSON.parse(fs.readFileSync(path.join(dataDir,'public-url.json'),'utf8')).url||null;}catch{return null;}}
+  function publicAddress(){
+    try{const config=JSON.parse(fs.readFileSync(path.join(dataDir,'github-pages.json'),'utf8'));if(/^[\w.-]+\/[\w.-]+$/.test(config.repo)){const [owner,name]=config.repo.split('/');return `https://${owner}.github.io/${name}/`;}}catch{}
+    try{return JSON.parse(fs.readFileSync(path.join(dataDir,'public-url.json'),'utf8')).url||null;}catch{return null;}
+  }
   function status(session){const info=sync.status();if(session.role!=='admin'&&info.lastRun){info.lastRun={...info.lastRun,message:info.lastRun.status==='failed'?'库存同步失败，请联系管理员检查授权或接口权限。':info.lastRun.message};}return info;}
   const handler=async(req,res)=>{
     res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');

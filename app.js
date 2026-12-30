@@ -140,7 +140,7 @@
   function renderPhone(url){
     const visible=!!url;$('phone-link').hidden=!visible;
     if(visible){try{const parsed=new URL(url);if(parsed.protocol!=='https:')return;$('phone-url').href=parsed.href;$('phone-url').textContent=parsed.href;}catch{$('phone-link').hidden=true;return;}}
-    $('phone-note').textContent=visible?'运行系统的电脑须保持开启；重启外网入口后网址可能变化。手机打开即可使用，每10秒更新任务进度。':'外网入口配置后将在此显示。手机打开即可使用，每10秒更新任务进度。';
+    $('phone-note').textContent=visible?(/\.github\.io$/.test(new URL(url).hostname)?'固定手机入口，运行系统的电脑须保持开启。服务地址变化时会自动更新连接，每10秒刷新任务进度。':'运行系统的电脑须保持开启；重启外网入口后网址可能变化。手机打开即可使用，每10秒更新任务进度。'):'外网入口配置后将在此显示。手机打开即可使用，每10秒更新任务进度。';
   }
   async function openSettings(){
     message('settings-message','');
