@@ -27,3 +27,4 @@ section.workspace{overflow:clip}
   #task-table tbody tr{padding:11px 13px;gap:10px}
   #task-table .category-cell,#task-table .quantity-cell{padding-top:8px}
 }
+.demo-badge[data-state="warning"]{color:#976a1c;border-color:#eadfc6;background:#fbf8f1}.demo-badge[data-state="warning"] .dot{background:#c18d39}

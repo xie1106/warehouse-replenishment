@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#13766b"><title>存放区补货 · 补货工作台</title><link rel="icon" href="./favicon.svg"><link rel="stylesheet" href="./styles.css"><script src="./app.js" defer></script></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#13766b"><title>存放区补货 · 补货工作台</title><link rel="icon" href="./favicon.svg"><link rel="stylesheet" href="./styles.css?v=compact-status-1"><script src="./app.js?v=compact-status-1" defer></script></head>
 <body>
 <svg class="symbols" aria-hidden="true"><defs>
     <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 9 5v9l-9 5-9-5V8l9-5Z M3 8l9 5 9-5 M12 13v9 M7.5 5.5l9 5"/></symbol>
@@ -19,7 +19,7 @@
 <header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark"><svg aria-hidden="true"><use href="#i-box"/></svg></span><div><div class="brand-name">存放区补货</div><div class="brand-sub">REPLENISHMENT WORKSPACE</div></div></div><div class="top-actions"><div class="demo-badge"><span class="dot"></span><span id="mode-label">正在连接系统</span></div><button class="settings-trigger" id="open-settings" hidden>系统设置</button></div></div></header>
 <main class="main">
   <section class="page-heading" aria-label="补货工作台"><div><div class="eyebrow">WAREHOUSE OPERATIONS</div><h1>补货工作台</h1><p class="lead">核对仓位与商品，补货后点击「待补货」确认完成。</p></div><div class="page-actions"><div class="date-control"><svg aria-hidden="true"><use href="#i-calendar"/></svg><select id="date-scope" aria-label="任务日期范围"><option value="all">全部日期</option><option value="today">今日任务</option><option value="month">指定月份</option><option value="custom">指定日期</option></select><input id="task-month" type="month" aria-label="指定任务月份" hidden><input id="task-date" type="date" aria-label="指定任务日期" hidden></div><button class="button button-primary" id="sync-now" hidden><svg aria-hidden="true"><use href="#i-upload"/></svg>同步库存</button></div></section>
-  <div class="status-strip warning" id="status-strip"><span id="sync-message">正在读取系统状态…</span><button id="status-action" hidden>连接设置</button></div>
+  <div class="status-strip warning" id="status-strip" hidden><span id="sync-message">正在读取系统状态…</span><button id="status-action" hidden>连接设置</button></div>
   <nav class="areas" id="areas" aria-label="存放区筛选"></nav>
   <section class="overview" aria-label="当前范围补货概览">
     <div class="metric"><div class="metric-top">补货任务<span class="metric-icon"><svg aria-hidden="true"><use href="#i-grid"/></svg></span></div><div class="metric-value"><span id="total-count">0</span><span class="metric-unit">项</span></div></div>

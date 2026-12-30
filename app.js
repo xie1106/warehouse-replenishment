@@ -49,14 +49,16 @@
   }
   function renderStatus(info){
     if(!info)return;
-    const strip=$('status-strip');strip.classList.remove('warning','error');
+    const strip=$('status-strip'),badge=$('mode-label').closest('.demo-badge');
+    strip.hidden=!!info.configured;strip.classList.remove('warning','error');badge.dataset.state='normal';
     if(!info.configured){$('mode-label').textContent='待连接聚水潭';$('sync-message').textContent=boot?.user?.role==='admin'?'请在系统设置中填写聚水潭授权，测试连接后同步库存。':'系统尚未连接聚水潭，请联系管理员。';strip.classList.add('warning');}
     else if(info.running){
       $('mode-label').textContent='正在同步库存';const p=info.progress;
       $('sync-message').textContent=p?.stage==='products'?`正在读取商品资料：${p.loaded} / ${p.total} 个商品…`:`正在读取仓位库存${p?.rows?`，已读取 ${p.rows} 条`:''}…`;
-    }else if(info.lastRun?.status==='failed'){$('mode-label').textContent='库存同步异常';$('sync-message').textContent=`同步失败，当前保留原有任务。${info.lastRun.message}`;strip.classList.add('error');}
+    }else if(info.lastRun?.status==='failed'){$('mode-label').textContent='库存更新延迟';$('sync-message').textContent=`正在显示上次成功同步的任务，系统将自动重试。${info.lastRun.message}`;badge.dataset.state='warning';}
     else if(info.lastRun?.status==='success'){$('mode-label').textContent='聚水潭库存已连接';$('sync-message').textContent=`最近同步 ${formatTime(info.lastRun.ended_at)} · ${info.lastRun.message}`;}
     else{$('mode-label').textContent='授权已保存 · 等待同步';$('sync-message').textContent='授权已保存，请先测试连接，再点击「同步库存」生成任务。';strip.classList.add('warning');}
+    badge.title=$('sync-message').textContent;
     $('sync-now').disabled=!!info.running;
     $('sync-now').innerHTML=info.running?'<span class="sync-spinner"></span>同步中…':`${icon('upload')}同步库存`;
   }
@@ -93,7 +95,7 @@
       const query=scopeQuery();query.set('status',filter);query.set('q',$('search').value.trim());query.set('page',String(page));
       const [startup,data]=await Promise.all([api('/api/bootstrap'),api('/api/tasks?'+query)]);
       boot=startup;updateUser();result=data;render(data);schedulePoll(data.sync?.running);
-    }catch(error){$('mode-label').textContent='正在重连系统';$('sync-message').textContent=error.message;$('status-strip').classList.add('error');clearTimeout(pollTimer);pollTimer=setTimeout(initialize,10000);}
+    }catch(error){$('mode-label').textContent='正在重连系统';$('mode-label').closest('.demo-badge').dataset.state='warning';$('sync-message').textContent=error.message;$('status-strip').hidden=false;$('status-strip').classList.add('error');clearTimeout(pollTimer);pollTimer=setTimeout(initialize,10000);}
   }
   document.querySelectorAll('.tab').forEach((button,index,buttons)=>{
     button.addEventListener('click',()=>{filter=button.dataset.filter;page=1;loadTasks().catch(error=>toast(error.message));});
