@@ -3,6 +3,7 @@ const http=require('node:http');
 const fs=require('node:fs');
 const path=require('node:path');
 const os=require('node:os');
+const zlib=require('node:zlib');
 const {Store,AREAS,day}=require('./lib/store.cjs');
 const {JstClient}=require('./lib/jst.cjs');
 const {SyncService}=require('./lib/service.cjs');
@@ -12,7 +13,14 @@ function createApp({dataDir=process.env.REPLENISHMENT_DATA_DIR||path.join(__dirn
   const publicDir=path.join(__dirname,'public');
   const fail=(message,status=400)=>Object.assign(new Error(message),{status});
   const local=req=>['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)&&/^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(req.headers.host||'')&&!req.headers['cf-connecting-ip']&&!req.headers.forwarded&&!req.headers['x-forwarded-for']&&(!req.headers.origin||req.headers.origin==='http://'+req.headers.host);
-  function json(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));}
+  function json(res,status,data){
+    let payload=Buffer.from(JSON.stringify(data));
+    const gzip=String(res.req?.headers['accept-encoding']||'').split(',').some(value=>{const [coding,...options]=value.trim().split(';');const q=options.find(option=>option.trim().startsWith('q='));return coding==='gzip'&&(!q||Number(q.trim().slice(2))>0);});
+    const headers={'Content-Type':'application/json; charset=utf-8'};
+    if(payload.length>1024&&gzip){payload=zlib.gzipSync(payload);headers['Content-Encoding']='gzip';}
+    const vary=new Set(String(res.getHeader('Vary')||'').split(',').map(value=>value.trim()).filter(Boolean));vary.add('Accept-Encoding');headers.Vary=[...vary].join(', ');
+    headers['Content-Length']=payload.length;res.writeHead(status,headers);res.end(payload);
+  }
   async function body(req){
     if(!(req.headers['content-type']||'').startsWith('application/json'))throw fail('请使用JSON请求',415);
     if(req.headers['x-requested-with']!=='replenishment')throw fail('请求校验未通过，请刷新页面',403);
