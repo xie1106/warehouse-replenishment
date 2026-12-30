@@ -84,6 +84,12 @@ function createApp({dataDir=process.env.REPLENISHMENT_DATA_DIR||path.join(__dirn
               next.excludedBins=[...new Set(data.excludedBins.split(/[,，\s]+/).filter(Boolean).map(value=>value.toUpperCase()))];
               if(next.excludedBins.some(value=>!/^[-\w./]{1,80}$/.test(value)))throw fail('排除仓位只支持英文、数字、横线、下划线、点和斜线。');
             }
+            if(data.excludedStyles!==undefined){
+              if(typeof data.excludedStyles!=='string'||data.excludedStyles.length>10000)throw fail('地堆款号应为文本，多个以逗号分隔。');
+              const values=data.excludedStyles.split(/[,，\r\n]+/).map(value=>value.trim()).filter(Boolean),seen=new Set();
+              next.excludedStyles=values.filter(value=>{const key=value.toUpperCase();if(seen.has(key))return false;seen.add(key);return true;});
+              if(next.excludedStyles.some(value=>value.length>100||/[\x00-\x1f]/.test(value)))throw fail('地堆款号长度或格式无效。');
+            }
             if(data.frontendOrigin!==undefined){
               if(typeof data.frontendOrigin!=='string')throw fail('网页来源应为HTTPS网址。');
               if(data.frontendOrigin){let parsed;try{parsed=new URL(data.frontendOrigin);}catch{throw fail('网页来源无效。');}if(parsed.protocol!=='https:'||parsed.username||parsed.password||parsed.pathname!=='/'||parsed.search||parsed.hash)throw fail('网页来源请只填写HTTPS域名，不带路径。');next.frontendOrigin=parsed.origin;}
@@ -96,7 +102,7 @@ function createApp({dataDir=process.env.REPLENISHMENT_DATA_DIR||path.join(__dirn
             store.transaction(()=>{
               store.set('config',next);store.saveCredentials(c);
               if(['variantField','colorField','sizeField'].some(k=>next[k]!==old[k]))store.db.exec('DELETE FROM sku_cache');
-              store.audit(null,'configuration',session.name,{areas:AREAS,excludedBins:next.excludedBins,frontendOrigin:next.frontendOrigin,syncMinutes:minutes});
+              store.audit(null,'configuration',session.name,{areas:AREAS,excludedBins:next.excludedBins,excludedStyles:next.excludedStyles,frontendOrigin:next.frontendOrigin,syncMinutes:minutes});
             });
             sync.schedule();return json(res,200,{ok:true,config:safeConfig()});
           }

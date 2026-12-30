@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {Store,isExcludedBin}=require('../lib/store.cjs');
+const {Store,isExcludedBin,isExcludedStyle,DEFAULTS}=require('../lib/store.cjs');
 const {aggregate}=require('../lib/service.cjs');
 const {createApp}=require('../server.cjs');
 function temp(){return fs.mkdtempSync(path.join(os.tmpdir(),'replenishment-test-'));}
@@ -31,6 +31,25 @@ test('history is retained, excluded tasks leave statistics and cannot be complet
     assert.equal(store.db.prepare('SELECT qty FROM tasks WHERE id=?').get(pending.id).qty,7);
     store.set('config',{...store.config(),excludedBins:[]});
     assert.deepEqual({...store.list({status:'all'}).stats},{total:4,pending:3,done:1});
+  }finally{store.close();}
+});
+test('ground-stack style exclusions are exact, include all variants, retain history, and stop reissuing',()=>{
+  const store=new Store(temp());
+  try{
+    const styles=[...DEFAULTS.excludedStyles,'108ABC','220'];
+    assert.equal(isExcludedStyle('108*'),true);assert.equal(isExcludedStyle('108ABC'),false);assert.equal(isExcludedStyle('220#'),true);assert.equal(isExcludedStyle('220'),false);assert.equal(isExcludedStyle('11ZHOUNIAN'),true);
+    store.set('config',{...store.config(),excludedStyles:[]});
+    const products=styles.flatMap((style,i)=>['M','L'].map(size=>({skuId:i+'-'+size,style,variant:'黑色;'+size})));
+    store.cacheProducts(products);
+    const rows=products.map(product=>({bin:'M-01',area:'M区',skuId:product.skuId,whId:'1',wmsCoId:'',qty:7}));
+    store.applySnapshot(rows,'before-exclusion');const original=store.list({status:'all'});assert.equal(original.count,22);
+    const task=original.tasks.find(task=>task.style==='108*');
+    store.set('config',{...store.config(),excludedStyles:DEFAULTS.excludedStyles});
+    assert.equal(store.list({status:'all'}).count,4);assert.deepEqual({...store.list({area:'M区'}).stats},{total:4,pending:4,done:0});
+    assert.throws(()=>store.complete(task.id,task.updated_at,'补货人员'),error=>error.status===409);
+    store.applySnapshot(rows.map(row=>({...row,qty:9})),'after-exclusion');
+    assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n,22);assert.equal(store.list({status:'all'}).count,4);
+    store.set('config',{...store.config(),excludedStyles:[]});assert.equal(store.list({status:'all'}).count,22);
   }finally{store.close();}
 });
 test('GitHub Pages can read and confirm tasks while settings stay local',async()=>{

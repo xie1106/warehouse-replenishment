@@ -92,7 +92,7 @@
     try{
       boot=await api('/api/bootstrap');updateUser();clearTasks();
       await loadTasks();
-    }catch(error){$('mode-label').textContent='系统暂时不可用';$('sync-message').textContent=error.message;$('status-strip').classList.add('error');}
+    }catch(error){$('mode-label').textContent='正在重连系统';$('sync-message').textContent=error.message;$('status-strip').classList.add('error');clearTimeout(pollTimer);pollTimer=setTimeout(initialize,10000);}
   }
   document.querySelectorAll('.tab').forEach((button,index,buttons)=>{
     button.addEventListener('click',()=>{filter=button.dataset.filter;page=1;loadTasks().catch(error=>toast(error.message));});
@@ -132,6 +132,7 @@
     for(const field of ['appKey','syncMinutes','timezone','variantField','colorField','sizeField'])$('setting-'+field).value=c[field]??'';
     $('setting-whIds').value=c.whIds.join(',');$('setting-wmsCoIds').value=c.wmsCoIds.join(',');
     $('setting-excludedBins').value=(c.excludedBins||[]).join(',');$('setting-frontendOrigin').value=c.frontendOrigin||'';
+    $('setting-excludedStyles').value=(c.excludedStyles||[]).join(',');
     for(const [field,saved]of [['appSecret',c.hasSecret],['accessToken',c.hasAccessToken],['refreshToken',c.hasRefreshToken]]){$('setting-'+field).value='';$('setting-'+field).placeholder=saved?'已保存，留空即可保留':'请填写'+field;}
     const expiry=c.expiresAt?new Date(c.expiresAt):null;
     $('setting-expiresAt').value=expiry?`${expiry.getFullYear()}-${String(expiry.getMonth()+1).padStart(2,'0')}-${String(expiry.getDate()).padStart(2,'0')}T${String(expiry.getHours()).padStart(2,'0')}:${String(expiry.getMinutes()).padStart(2,'0')}`:'';
@@ -153,7 +154,7 @@
     event.preventDefault();busy(event.submitter,async()=>{
       message('settings-message','');
       try{
-        const data={};for(const field of ['appKey','appSecret','accessToken','refreshToken','syncMinutes','whIds','wmsCoIds','excludedBins','frontendOrigin','timezone','variantField','colorField','sizeField'])data[field]=$('setting-'+field).value;
+        const data={};for(const field of ['appKey','appSecret','accessToken','refreshToken','syncMinutes','whIds','wmsCoIds','excludedBins','excludedStyles','frontendOrigin','timezone','variantField','colorField','sizeField'])data[field]=$('setting-'+field).value;
         data.expiresAt=$('setting-expiresAt').value?new Date($('setting-expiresAt').value).toISOString():null;
         const response=await api('/api/admin/config',{method:'POST',data});fillConfig(response.config);message('settings-message','设置已保存。请点击「测试连接」，成功后关闭设置并点击「同步库存」。',true);await loadTasks();
       }catch(error){message('settings-message',error.message);}
