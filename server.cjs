@@ -12,6 +12,7 @@ function createApp({dataDir=process.env.REPLENISHMENT_DATA_DIR||path.join(__dirn
   const store=new Store(dataDir),client=new JstClient(store,{fetchImpl,pauseMs}),sync=new SyncService(store,client);
   const publicDir=path.join(__dirname,'public');
   const fail=(message,status=400)=>Object.assign(new Error(message),{status});
+  const validDate=value=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const parsed=new Date(value+'T00:00:00.000Z');return Number.isFinite(parsed.valueOf())&&parsed.toISOString().slice(0,10)===value;};
   const local=req=>['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)&&/^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(req.headers.host||'')&&!req.headers['cf-connecting-ip']&&!req.headers.forwarded&&!req.headers['x-forwarded-for']&&(!req.headers.origin||req.headers.origin==='http://'+req.headers.host);
   function json(res,status,data){
     let payload=Buffer.from(JSON.stringify(data));
@@ -58,20 +59,22 @@ function createApp({dataDir=process.env.REPLENISHMENT_DATA_DIR||path.join(__dirn
       if(route.startsWith('/api/')){
         const session=auth(req);
         if(req.method==='GET'&&route==='/api/tasks'){
-          const date=url.searchParams.get('date')||'',area=url.searchParams.get('area')||'',query=(url.searchParams.get('q')||'').trim().replaceAll('；',';');
-          if(date&&!/^\d{4}-\d{2}-\d{2}$/.test(date))throw fail('日期格式不正确');
+          const date=url.searchParams.get('date')||'',dateFrom=url.searchParams.get('dateFrom')||'',dateTo=url.searchParams.get('dateTo')||'',area=url.searchParams.get('area')||'',query=(url.searchParams.get('q')||'').trim().replaceAll('；',';');
+          if(date&&!validDate(date))throw fail('日期格式不正确');
+          if(!!dateFrom!==!!dateTo||date&&(dateFrom||dateTo)||dateFrom&&(!validDate(dateFrom)||!validDate(dateTo)||dateFrom>dateTo))throw fail('月份日期范围不正确');
           if(area&&!AREAS.includes(area))throw fail('存放区不存在');
           if(query.length>100)throw fail('搜索内容过长');
           const page=Math.max(1,Math.floor(Number(url.searchParams.get('page'))||1));
-          return json(res,200,{...store.list({date,area,query,page,status:url.searchParams.get('status')||'pending'}),sync:status(session)});
+          return json(res,200,{...store.list({date,dateFrom,dateTo,area,query,page,status:url.searchParams.get('status')||'pending'}),sync:status(session)});
         }
         const completion=route.match(/^\/api\/tasks\/([\w-]+)\/(complete|undo)$/);
         if(req.method==='POST'&&completion){const data=await body(req);const task=completion[2]==='complete'?store.complete(completion[1],data.version,session.name):store.undo(completion[1],session.name,session.role==='admin');return json(res,200,{task});}
         if(req.method==='GET'&&route==='/api/export'){
-          const date=url.searchParams.get('date')||'',area=url.searchParams.get('area')||'';
-          if(date&&!/^\d{4}-\d{2}-\d{2}$/.test(date))throw fail('日期格式不正确');
+          const date=url.searchParams.get('date')||'',dateFrom=url.searchParams.get('dateFrom')||'',dateTo=url.searchParams.get('dateTo')||'',area=url.searchParams.get('area')||'';
+          if(date&&!validDate(date))throw fail('日期格式不正确');
+          if(!!dateFrom!==!!dateTo||date&&(dateFrom||dateTo)||dateFrom&&(!validDate(dateFrom)||!validDate(dateTo)||dateFrom>dateTo))throw fail('月份日期范围不正确');
           if(area&&!AREAS.includes(area))throw fail('存放区不存在');
-          const rows=store.list({date,area,status:'all',limit:100000}).tasks;
+          const rows=store.list({date,dateFrom,dateTo,area,status:'all',limit:100000}).tasks;
           const cell=value=>{let text=String(value??'');if(/^[\s]*[=+@-]/.test(text))text="'"+text;return '"'+text.replaceAll('"','""')+'"';};
           const csv='\uFEFF'+[['存放区','存放仓位','款号','类目','颜色;码数','当前件数','状态','创建日期','完成人','完成时间'],...rows.map(t=>[t.area,t.bin,t.style,t.category===null?'待同步':t.category||'未分类',t.variant,t.qty,t.status==='done'?'已完成':'待补货',t.created_date,t.completed_by||'',t.completed_at||''])].map(row=>row.map(cell).join(',')).join('\r\n');
           res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent('补货任务.csv')});res.end(csv);return;

@@ -64,9 +64,13 @@ test('GitHub Pages can read and confirm tasks while settings stay local',async()
     const boot=await (await fetch(base+'/api/bootstrap',{headers:{Origin:origin}})).json();assert.equal(boot.user.role,'worker');
     assert.equal((await fetch(base+'/api/admin/config',{headers:{Origin:origin}})).status,403);
     const response=await fetch(base+'/api/tasks',{headers:{Origin:origin}}),data=await response.json();assert.equal(data.stats.total,2);assert.equal(response.headers.get('access-control-allow-origin'),origin);
+    const monthly=await fetch(base+'/api/tasks?dateFrom=2026-12-01&dateTo=2026-12-31&status=all',{headers:{Origin:origin}});assert.equal(monthly.status,200);assert.equal((await monthly.json()).stats.total,2);
+    assert.equal((await fetch(base+'/api/tasks?dateFrom=2026-02-30&dateTo=2026-03-01',{headers:{Origin:origin}})).status,400);
+    assert.equal((await fetch(base+'/api/tasks?dateFrom=2026-02-28',{headers:{Origin:origin}})).status,400);
     const task=data.tasks[0],headers={Origin:origin,'Content-Type':'application/json','X-Requested-With':'replenishment'},body=JSON.stringify({version:task.updated_at});
     assert.equal((await fetch(base+`/api/tasks/${task.id}/complete`,{method:'POST',headers:{...headers,Origin:'https://untrusted.example'},body})).status,403);
     assert.equal((await fetch(base+`/api/tasks/${task.id}/complete`,{method:'POST',headers,body})).status,200);
     const csv=await (await fetch(base+'/api/export',{headers:{Origin:origin}})).text();assert.equal(csv.includes('"A-20-07-1"'),false);assert.equal(csv.includes('"A-20-07-2"'),false);assert.equal(csv.includes('"A-20-07-10"'),true);assert.match(csv,/"类目"/);assert.match(csv,/"外套"/);
+    const monthlyCsv=await (await fetch(base+'/api/export?dateFrom=2026-12-01&dateTo=2026-12-31',{headers:{Origin:origin}})).text();assert.match(monthlyCsv,/"A-20-07-10"/);
   }finally{await new Promise(resolve=>app.server.close(resolve));app.store.close();}
 });

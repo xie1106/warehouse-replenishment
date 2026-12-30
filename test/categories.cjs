@@ -105,3 +105,21 @@ test('official SKU category is used as supplied; missing or malformed fields are
   ],has_next:false});
   assert.deepEqual((await client.products(['short','empty','missing','malformed'],{variantField:'properties_value'})).map(p=>[p.skuId,p.category]),[['short','短袖T'],['empty','']]);
 });
+
+test('monthly date boundaries scope tasks, completion statistics, and area counts',()=>{
+  const store=new Store(temp());
+  try{
+    store.cacheProducts([product('JAN','外套'),product('FEB','外套'),product('MAR','外套')]);
+    store.applySnapshot([{...stock('JAN',7,'A-20-01'),area:'A-20'},{...stock('FEB',8,'C-17-01'),area:'C-17'},stock('MAR',9,'M-01')],'dates');
+    store.db.prepare('UPDATE tasks SET created_date=? WHERE sku_id=?').run('2026-01-31','JAN');
+    store.db.prepare('UPDATE tasks SET created_date=? WHERE sku_id=?').run('2026-02-01','FEB');
+    store.db.prepare('UPDATE tasks SET created_date=? WHERE sku_id=?').run('2026-02-28','MAR');
+    const feb=store.list({dateFrom:'2026-02-01',dateTo:'2026-02-28',status:'all'});
+    assert.equal(feb.count,2);assert.deepEqual({...feb.stats},{total:2,pending:2,done:0});
+    assert.deepEqual(feb.areaCounts.map(r=>r.area).sort(),['C-17','M区']);
+    store.complete(feb.tasks[0].id,feb.tasks[0].updated_at,'测试人员');
+    const refreshed=store.list({dateFrom:'2026-02-01',dateTo:'2026-02-28',status:'all'});
+    assert.deepEqual({...refreshed.stats},{total:2,pending:1,done:1});
+    assert.equal(refreshed.tasks.length,2);
+  }finally{store.close();}
+});

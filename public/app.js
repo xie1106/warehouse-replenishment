@@ -9,7 +9,7 @@
   async function loadConnection(){
     if(!hosted||apiBase&&Date.now()-connectionReadAt<60000)return;
     const account=location.hostname.split('.')[0],repo=location.pathname.split('/').filter(Boolean)[0]||account+'.github.io';
-    const sources=[`https://raw.githubusercontent.com/${account}/${repo}/main/connection.json`,new URL('./connection.json',location.href).href];
+    const sources=[new URL('./connection.json',location.href).href,`https://raw.githubusercontent.com/${account}/${repo}/main/connection.json`];
     for(const source of sources){
       try{
         const response=await fetch(source+'?t='+Math.floor(Date.now()/10000),{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(10000)});
@@ -29,7 +29,7 @@
   async function api(path,{method='GET',data}={}){
     await loadConnection();
     let response;
-    try{response=await fetch(apiBase+path,{method,headers:method==='GET'?{}:{'Content-Type':'application/json','X-Requested-With':'replenishment'},credentials:hosted?'omit':'same-origin',signal:AbortSignal.timeout(25000),...(data!==undefined?{body:JSON.stringify(data)}:{})});}
+    try{response=await fetch(apiBase+path,{method,headers:method==='GET'?{}:{'Content-Type':'application/json','X-Requested-With':'replenishment'},credentials:hosted?'omit':'same-origin',signal:AbortSignal.timeout(60000),...(data!==undefined?{body:JSON.stringify(data)}:{})});}
     catch{throw new Error('网络连接中断，操作尚未确认成功。请恢复网络后刷新查看。');}
     let value;try{value=await response.json();}catch{throw new Error('服务响应异常，请刷新后重试。');}
     if(!response.ok){
@@ -39,7 +39,7 @@
   }
   async function busy(button,work){if(button.disabled)return;button.disabled=true;try{return await work();}finally{button.disabled=false;}}
   function selectedDate(){const scope=$('date-scope').value;return scope==='today'?boot?.today||'':scope==='custom'?$('task-date').value:'';}
-  function scopeQuery(){const query=new URLSearchParams();const date=selectedDate();if(date)query.set('date',date);if(area)query.set('area',area);return query;}
+  function scopeQuery(){const query=new URLSearchParams(),scope=$('date-scope').value,date=selectedDate();if(date)query.set('date',date);if(scope==='month'&&$('task-month').value){const [year,month]=$('task-month').value.split('-').map(Number);query.set('dateFrom',`${year}-${String(month).padStart(2,'0')}-01`);query.set('dateTo',`${year}-${String(month).padStart(2,'0')}-${String(new Date(year,month,0).getDate()).padStart(2,'0')}`);}if(area)query.set('area',area);return query;}
   function schedulePoll(running=false){clearTimeout(pollTimer);if(boot?.user)pollTimer=setTimeout(()=>loadTasks().catch(error=>{toast(error.message);schedulePoll();}),running?1600:10000);}
   function updateUser(){
     const user=boot?.user,admin=user?.role==='admin';
@@ -90,8 +90,9 @@
   }
   async function initialize(){
     try{
-      boot=await api('/api/bootstrap');updateUser();clearTasks();
-      await loadTasks();
+      const query=scopeQuery();query.set('status',filter);query.set('q',$('search').value.trim());query.set('page',String(page));
+      const [startup,data]=await Promise.all([api('/api/bootstrap'),api('/api/tasks?'+query)]);
+      boot=startup;updateUser();result=data;render(data);schedulePoll(data.sync?.running);
     }catch(error){$('mode-label').textContent='正在重连系统';$('sync-message').textContent=error.message;$('status-strip').classList.add('error');clearTimeout(pollTimer);pollTimer=setTimeout(initialize,10000);}
   }
   document.querySelectorAll('.tab').forEach((button,index,buttons)=>{
@@ -100,8 +101,9 @@
   });
   $('areas').addEventListener('click',event=>{const button=event.target.closest('[data-area]');if(!button)return;area=button.dataset.area;page=1;loadTasks().catch(error=>toast(error.message));});
   $('search').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{page=1;loadTasks().catch(error=>toast(error.message));},220);});
-  $('date-scope').addEventListener('change',()=>{$('task-date').hidden=$('date-scope').value!=='custom';if(!$('task-date').value)$('task-date').value=boot?.today||'';page=1;loadTasks().catch(error=>toast(error.message));});
+  $('date-scope').addEventListener('change',()=>{const scope=$('date-scope').value;$('task-date').hidden=scope!=='custom';$('task-month').hidden=scope!=='month';if(scope==='custom'&&!$('task-date').value)$('task-date').value=boot?.today||'';if(scope==='month'&&!$('task-month').value)$('task-month').value=(boot?.today||new Date().toISOString().slice(0,10)).slice(0,7);page=1;loadTasks().catch(error=>toast(error.message));});
   $('task-date').addEventListener('change',()=>{page=1;loadTasks().catch(error=>toast(error.message));});
+  $('task-month').addEventListener('change',()=>{page=1;loadTasks().catch(error=>toast(error.message));});
   $('previous-page').addEventListener('click',()=>{page--;loadTasks().catch(error=>toast(error.message));});$('next-page').addEventListener('click',()=>{page++;loadTasks().catch(error=>toast(error.message));});
   $('task-body').addEventListener('click',event=>{
     const pending=event.target.closest('[data-complete]'),done=event.target.closest('[data-detail]');
