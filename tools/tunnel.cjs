@@ -48,7 +48,11 @@ function stop(){stopping=true;activeChild?.kill();clearUrl();}
 process.on('SIGINT',stop);process.on('SIGTERM',stop);
 (async()=>{
   fs.writeFileSync(path.join(dir,'tunnel.pid'),String(process.pid));clearUrl();
-  if(process.argv.includes('--cloudflare')){await cloudflareTunnel();return;}
-  console.log('Starting a temporary HTTPS phone entry via localhost.run...');
-  while(!stopping){await sshTunnel();if(!stopping){console.log('Temporary tunnel disconnected; reconnecting...');await new Promise(resolve=>setTimeout(resolve,5000));}}
+  const cloudflare=process.argv.includes('--cloudflare');
+  console.log('Starting a temporary HTTPS phone entry via '+(cloudflare?'Cloudflare':'localhost.run')+'...');
+  while(!stopping){
+    try{if(cloudflare)await cloudflareTunnel();else await sshTunnel();}
+    catch(error){if(!stopping)console.error(error.message);}
+    if(!stopping){console.log('Temporary tunnel unavailable; retrying in 5 seconds...');await new Promise(resolve=>setTimeout(resolve,5000));}
+  }
 })().catch(error=>{clearUrl();console.error(error.message);process.exitCode=1;});
