@@ -91,7 +91,7 @@
     $('task-table').hidden=!data.tasks.length;$('empty').style.display=data.tasks.length?'none':'block';
     if(!data.tasks.length){
       if($('search').value.trim()){$('empty-title').textContent='没有找到匹配的任务';$('empty-text').textContent='试试其他仓位、款号、类目或颜色;码数。';}
-      else if(!stats.total){$('empty-title').textContent=data.sync?.configured?'当前范围暂无任务':'等待连接聚水潭';$('empty-text').textContent=data.sync?.configured?'短袖T、长袖T、背心件数不是10的倍数，或其他类目件数不是5的倍数时，会自动生成任务。':'管理员填写授权并同步库存后，这里将显示真实补货任务。';}
+      else if(!stats.total){$('empty-title').textContent=data.sync?.configured?'当前范围暂无任务':'等待连接聚水潭';$('empty-text').textContent=data.sync?.configured?'短袖T、背心件数不是10的倍数，或其他类目件数不是5的倍数时，会自动生成任务。':'管理员填写授权并同步库存后，这里将显示真实补货任务。';}
       else if(filter==='pending'){$('empty-title').textContent='当前范围的补货任务已全部完成';$('empty-text').textContent='可切换到「已完成」查看完成记录。';}
       else{$('empty-title').textContent='暂无已完成任务';$('empty-text').textContent='补货后点击「待补货」确认，即可更新进度。';}
     }

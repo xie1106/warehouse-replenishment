@@ -13,7 +13,7 @@ test('10-piece categories and all other 5-piece categories use the correct bound
   try{
     const products=[],rows=[],expected=[];
     for(const category of ['短袖T','长袖T','背心','外套','裤子','']){
-      const divisor=['短袖T','长袖T','背心'].includes(category)?10:5;
+      const divisor=['短袖T','背心'].includes(category)?10:5;
       assert.equal(bundleSize(category),divisor);
       for(const qty of [0,5,6,10,15,20,25]){
         const id=category+'-'+qty;products.push(product(id,category));rows.push(stock(id,qty));
@@ -41,7 +41,7 @@ test('sync enriches positive stock including old multiples of 5 and legacy cache
     const sync=new SyncService(store,{configured:()=>true,allInventory:async()=>ids.map(id=>raw(id,id==='normal-ten'?10:5)),products:async need=>{requested=need;return need.map(id=>product(id,categories[id]));}});
     await sync.start('category-test');
     assert.deepEqual(requested.sort(),ids.sort());
-    assert.deepEqual(store.list().tasks.map(t=>t.sku_id).sort(),['long','short','vest']);
+    assert.deepEqual(store.list().tasks.map(t=>t.sku_id).sort(),['short','vest']);
     assert.equal(store.list().tasks.find(t=>t.sku_id==='vest').category,'背心');
   }finally{store.close();}
 });
@@ -121,5 +121,38 @@ test('monthly date boundaries scope tasks, completion statistics, and area count
     const refreshed=store.list({dateFrom:'2026-02-01',dateTo:'2026-02-28',status:'all'});
     assert.deepEqual({...refreshed.stats},{total:2,pending:1,done:1});
     assert.equal(refreshed.tasks.length,2);
+  }finally{store.close();}
+});
+
+test('correcting long sleeves to five retires old ten-piece tasks without counting them as completed',()=>{
+  const dir=temp();let store=new Store(dir);
+  try{
+    const ids=['normal-long','abnormal-long','completed-long','short'];
+    store.cacheProducts(ids.map(id=>product(id,'短袖T')));
+    let rows=ids.map(id=>stock(id,id==='abnormal-long'?7:15));
+    store.applySnapshot(rows,'former-ten-piece');
+    const original=store.list({status:'all'}).tasks,retired=original.find(t=>t.sku_id==='normal-long'),completed=original.find(t=>t.sku_id==='completed-long');
+    store.cacheProducts(ids.filter(id=>id!=='short').map(id=>product(id,'长袖T')));
+    store.db.prepare('UPDATE tasks SET category=? WHERE sku_id<>?').run('长袖T','short');
+    store.complete(completed.id,completed.updated_at,'补货人员');
+    // Simulate the database schema used before rule cancellation was introduced.
+    store.db.exec("DROP INDEX unique_pending_stock; ALTER TABLE tasks DROP COLUMN cancelled_at; CREATE UNIQUE INDEX unique_pending_stock ON tasks(stock_key) WHERE status='pending'");
+    store.close();store=new Store(dir);
+    store.applySnapshot(rows,'corrected-five-piece');
+    assert.deepEqual({...store.list({status:'all'}).stats},{total:3,pending:2,done:1});
+    assert.deepEqual(store.list().tasks.map(t=>t.sku_id).sort(),['abnormal-long','short']);
+    const cancelled=store.db.prepare('SELECT * FROM tasks WHERE id=?').get(retired.id);
+    assert.ok(cancelled.cancelled_at);assert.equal(cancelled.completed_at,null);assert.equal(cancelled.completed_by,null);
+    assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM audit WHERE task_id=? AND action='rule_cancelled'").get(retired.id).n,1);
+    assert.throws(()=>store.complete(retired.id,retired.updated_at,'补货人员'),e=>e.status===409);
+    assert.throws(()=>store.undo(retired.id,'本机操作',true),e=>e.status===409);
+    store.applySnapshot(rows,'unchanged');assert.equal(store.list({status:'all'}).count,3);
+    rows=rows.map(row=>row.skuId==='normal-long'?{...row,qty:16}:row);
+    store.applySnapshot(rows,'new-non-multiple');
+    const replacement=store.list().tasks.find(t=>t.sku_id==='normal-long');
+    assert.ok(replacement);assert.notEqual(replacement.id,retired.id);assert.equal(replacement.qty,16);
+    assert.equal(store.list({status:'all'}).stats.done,1);
+    store.close();store=new Store(dir);assert.equal(store.list({status:'all'}).count,4);
+    assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n,5);
   }finally{store.close();}
 });
