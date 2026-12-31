@@ -6,7 +6,7 @@
   let boot=null,filter='pending',area='',page=1,result=null,selectedTask=null,detailTask=null,undoId=null,pollTimer,toastTimer,searchTimer,lastRows='';
   let snapshot=null,refreshPromise=null,mutationVersion=0,connectionPromise=null,connectionWarning='';
   const cacheScope=location.pathname.replace(/[^/]*$/,'');
-  const CACHE_KEY='replenishment-workspace-v1:'+cacheScope,CONNECTION_KEY='replenishment-connection-v1:'+cacheScope;
+  const CACHE_KEY='replenishment-workspace-v2:'+cacheScope,CONNECTION_KEY='replenishment-connection-v1:'+cacheScope;
   const hosted=/\.github\.io$/i.test(location.hostname);
   let apiBase='',connectionReadAt=0;
   function serviceOrigin(value){const url=new URL(value);if(url.protocol!=='https:'||url.username||url.password||url.pathname!=='/'||url.search||url.hash)throw new Error('无效服务地址');return url.origin;}

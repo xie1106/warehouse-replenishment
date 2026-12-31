@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {Store,isExcludedBin,isExcludedStyle,DEFAULTS}=require('../lib/store.cjs');
+const {Store,isExcludedBin,isExcludedStyle,isExcludedCategory,DEFAULTS}=require('../lib/store.cjs');
 const {aggregate}=require('../lib/service.cjs');
 const {createApp}=require('../server.cjs');
 function temp(){return fs.mkdtempSync(path.join(os.tmpdir(),'replenishment-test-'));}
@@ -30,7 +30,7 @@ test('history is retained, excluded tasks leave statistics and cannot be complet
     store.applySnapshot([],'empty-scan');
     assert.equal(store.db.prepare('SELECT qty FROM tasks WHERE id=?').get(pending.id).qty,7);
     store.set('config',{...store.config(),excludedBins:[]});
-    assert.deepEqual({...store.list({status:'all'}).stats},{total:4,pending:3,done:1});
+    assert.deepEqual({...store.list({status:'all'}).stats},{total:2,pending:1,done:1});
   }finally{store.close();}
 });
 test('ground-stack style exclusions are exact, include all variants, retain history, and stop reissuing',()=>{
@@ -73,4 +73,38 @@ test('GitHub Pages can read and confirm tasks while settings stay local',async()
     const csv=await (await fetch(base+'/api/export',{headers:{Origin:origin}})).text();assert.equal(csv.includes('"A-20-07-1"'),false);assert.equal(csv.includes('"A-20-07-2"'),false);assert.equal(csv.includes('"A-20-07-10"'),true);assert.match(csv,/"类目"/);assert.match(csv,/"外套"/);
     const monthlyCsv=await (await fetch(base+'/api/export?dateFrom=2026-12-01&dateTo=2026-12-31',{headers:{Origin:origin}})).text();assert.match(monthlyCsv,/"A-20-07-10"/);
   }finally{await new Promise(resolve=>app.server.close(resolve));app.store.close();}
+});
+
+test('semi-finished category is hidden from lists, statistics, workspace and exports with history retained',async()=>{
+  const app=createApp({dataDir:temp(),pauseMs:0}),store=app.store;
+  try{
+    assert.equal(isExcludedCategory(' 半成品 '),true);assert.equal(isExcludedCategory('半成品套装'),false);
+    store.set('config',{...store.config(),excludedCategories:[]});
+    const products=[['semi-pending','半成品'],['semi-done','半成品'],['garment','外套'],['similar-name','半成品套装']].map(([skuId,category])=>({skuId,style:skuId,variant:'黑色;M',category}));
+    const rows=products.map(p=>({bin:'M-01',area:'M区',skuId:p.skuId,whId:'1',wmsCoId:'',qty:7}));
+    store.cacheProducts(products);store.applySnapshot(rows,'before-category-exclusion');
+    const original=store.list().tasks,pending=original.find(t=>t.sku_id==='semi-pending'),done=original.find(t=>t.sku_id==='semi-done');
+    store.complete(done.id,done.updated_at,'补货人员');
+    store.set('config',{...store.config(),excludedCategories:DEFAULTS.excludedCategories});
+    assert.deepEqual({...store.list({status:'all'}).stats},{total:2,pending:2,done:0});
+    assert.equal(store.list().areaCounts[0].pending,2);
+    assert.throws(()=>store.complete(pending.id,pending.updated_at,'补货人员'),e=>e.status===409);
+    assert.throws(()=>store.undo(done.id,'本机操作',true),e=>e.status===409);
+    store.applySnapshot(rows,'exclude-semi-finished');
+    assert.ok(store.db.prepare('SELECT cancelled_at FROM tasks WHERE id=?').get(pending.id).cancelled_at);
+    assert.equal(store.db.prepare('SELECT status FROM tasks WHERE id=?').get(done.id).status,'done');
+    assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM audit WHERE action='category_excluded'").get().n,1);
+    store.applySnapshot(rows.map(r=>({...r,qty:9})),'still-excluded');
+    assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n,4);
+    // Current category also hides history whose stored category predates the category change.
+    store.db.prepare("UPDATE tasks SET category='外套' WHERE id=?").run(done.id);
+    assert.equal(store.list({status:'all'}).count,2);
+    await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));
+    const base='http://127.0.0.1:'+app.server.address().port;
+    const workspace=await (await fetch(base+'/api/workspace')).json();
+    assert.deepEqual(workspace.tasks.map(t=>t.sku_id).sort(),['garment','similar-name']);
+    const csv=await (await fetch(base+'/api/export')).text();assert.equal(csv.includes('semi-pending'),false);assert.equal(csv.includes('semi-done'),false);assert.equal(csv.includes('garment'),true);
+    store.cacheProducts([{...products[0],category:'短袖T'}]);store.applySnapshot(rows.map(r=>r.skuId==='semi-pending'?{...r,qty:5}:r),'changed-to-garment');
+    const replacement=store.list().tasks.find(t=>t.sku_id==='semi-pending');assert.ok(replacement);assert.notEqual(replacement.id,pending.id);
+  }finally{if(app.server.listening)await new Promise(resolve=>app.server.close(resolve));store.close();}
 });

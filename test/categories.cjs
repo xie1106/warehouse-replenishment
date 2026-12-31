@@ -88,10 +88,10 @@ test('category changes trigger new tasks while manual completions and exclusion 
     const task=store.list().tasks[0];assert.equal(task.category,'背心');store.complete(task.id,task.updated_at,'测试人员');
     store.applySnapshot([stock('SKU',5)],'same');assert.deepEqual({...store.list().stats},{total:1,pending:0,done:1});
     store.applySnapshot([stock('SKU',15)],'changed');assert.equal(store.list().count,1);
-    store.applySnapshot([stock('SKU',20)],'normal-again');assert.equal(store.list().count,1);assert.equal(store.list().tasks[0].qty,20);
+    store.applySnapshot([stock('SKU',20)],'normal-again');assert.equal(store.list().count,0);assert.equal(store.list({status:'all'}).stats.done,1);
     store.cacheProducts([{skuId:'ground',style:'108*',variant:'黑色;M',category:'背心'}]);
     store.applySnapshot([stock('SKU',20),stock('ground',5),stock('SKU',5,'A-20-07-1'),stock('SKU',5,'A-20-07-2')],'excluded');
-    assert.equal(store.list({status:'all'}).count,2);
+    assert.equal(store.list({status:'all'}).count,1);
   }finally{store.close();}
 });
 
@@ -132,9 +132,9 @@ test('correcting long sleeves to five retires old ten-piece tasks without counti
     let rows=ids.map(id=>stock(id,id==='abnormal-long'?7:15));
     store.applySnapshot(rows,'former-ten-piece');
     const original=store.list({status:'all'}).tasks,retired=original.find(t=>t.sku_id==='normal-long'),completed=original.find(t=>t.sku_id==='completed-long');
+    store.complete(completed.id,completed.updated_at,'补货人员');
     store.cacheProducts(ids.filter(id=>id!=='short').map(id=>product(id,'长袖T')));
     store.db.prepare('UPDATE tasks SET category=? WHERE sku_id<>?').run('长袖T','short');
-    store.complete(completed.id,completed.updated_at,'补货人员');
     // Simulate the database schema used before rule cancellation was introduced.
     store.db.exec("DROP INDEX unique_pending_stock; ALTER TABLE tasks DROP COLUMN cancelled_at; CREATE UNIQUE INDEX unique_pending_stock ON tasks(stock_key) WHERE status='pending'");
     store.close();store=new Store(dir);
@@ -143,7 +143,7 @@ test('correcting long sleeves to five retires old ten-piece tasks without counti
     assert.deepEqual(store.list().tasks.map(t=>t.sku_id).sort(),['abnormal-long','short']);
     const cancelled=store.db.prepare('SELECT * FROM tasks WHERE id=?').get(retired.id);
     assert.ok(cancelled.cancelled_at);assert.equal(cancelled.completed_at,null);assert.equal(cancelled.completed_by,null);
-    assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM audit WHERE task_id=? AND action='rule_cancelled'").get(retired.id).n,1);
+    assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM audit WHERE task_id=? AND action='stock_normalized'").get(retired.id).n,1);
     assert.throws(()=>store.complete(retired.id,retired.updated_at,'补货人员'),e=>e.status===409);
     assert.throws(()=>store.undo(retired.id,'本机操作',true),e=>e.status===409);
     store.applySnapshot(rows,'unchanged');assert.equal(store.list({status:'all'}).count,3);
@@ -154,5 +154,35 @@ test('correcting long sleeves to five retires old ten-piece tasks without counti
     assert.equal(store.list({status:'all'}).stats.done,1);
     store.close();store=new Store(dir);assert.equal(store.list({status:'all'}).count,4);
     assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n,5);
+  }finally{store.close();}
+});
+
+test('full sync reconciles legacy zero and whole-bundle tasks across categories without fake completions',async()=>{
+  const store=new Store(temp());
+  try{
+    const cases=[['long50','长袖T',50],['long20','长袖T',20],['pants0','长裤',0],['pants50','长裤',50],['pants75','长裤',75],['vanished','长裤',7],['already-zero','长裤',0],['unknown-zero','长裤',0],['long44','长袖T',44],['pants36','长裤',36],['short5','短袖T',5],['vest15','背心',15],['done-normal','长裤',50]];
+    store.cacheProducts(cases.map(([id,category])=>product(id,category)));
+    store.applySnapshot(cases.map(([id])=>stock(id,7)),'legacy-seed');
+    const original=store.list({status:'all'}).tasks,done=original.find(t=>t.sku_id==='done-normal');
+    store.complete(done.id,done.updated_at,'补货人员');
+    // Older tasks did not record bundleSize in the creation audit.
+    store.db.exec("UPDATE audit SET detail='{}' WHERE action='created'; UPDATE tasks SET qty=0,category=NULL WHERE sku_id IN ('already-zero','unknown-zero'); UPDATE inventory SET qty=0 WHERE sku_id IN ('already-zero','unknown-zero'); UPDATE sku_cache SET category=NULL WHERE sku_id='unknown-zero'");
+    const before=store.db.prepare('SELECT * FROM tasks ORDER BY id').all();
+    const failed=new SyncService(store,{configured:()=>true,allInventory:async()=>{throw new Error('partial inventory failed');}});
+    await assert.rejects(failed.start(),/partial inventory failed/);
+    assert.deepEqual(store.db.prepare('SELECT * FROM tasks ORDER BY id').all(),before);
+    const rows=cases.filter(([id])=>!['vanished','already-zero','unknown-zero'].includes(id)).map(([id,,qty])=>stock(id,qty));
+    store.applySnapshot(rows,'complete-scan');
+    assert.deepEqual(store.list().tasks.map(t=>t.sku_id).sort(),['long44','pants36','short5','vest15']);
+    assert.deepEqual({...store.list({status:'all'}).stats},{total:5,pending:4,done:1});
+    assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n,cases.length);
+    assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE cancelled_at IS NOT NULL AND completed_at IS NULL AND completed_by IS NULL").get().n,8);
+    assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM audit WHERE action='stock_normalized'").get().n,8);
+    assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM audit WHERE action='completed'").get().n,1);
+    assert.throws(()=>store.undo(done.id,'本机操作',true),e=>e.status===409);
+    store.applySnapshot(rows.map(r=>r.skuId==='pants50'?{...r,qty:51}:r),'non-multiple-again');
+    const replacement=store.list().tasks.find(t=>t.sku_id==='pants50');
+    assert.ok(replacement);assert.notEqual(replacement.id,original.find(t=>t.sku_id==='pants50').id);
+    assert.equal(store.list({status:'all'}).stats.done,1);
   }finally{store.close();}
 });
